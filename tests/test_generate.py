@@ -2,6 +2,7 @@ import typing as t
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from goodconf import Field, GoodConf
 
@@ -306,4 +307,24 @@ def test_generate_env_none() -> None:
         "# Not set, defaults to None:\n"
         "# - SENTRY_DSN: Error reporting DSN\n"
         "# - TIMEOUT\n"
+    )
+
+
+def test_generate_env_escapes_strings() -> None:
+    class AppConfig(GoodConf):
+        a: str = 'say "hi"\\now\nnext'
+
+    assert AppConfig.generate_env() == 'A="say \\"hi\\"\\\\now\\nnext"\n'
+
+
+def test_generate_env_complex_values() -> None:
+    class Db(BaseModel):
+        host: str = "localhost"
+
+    class AppConfig(GoodConf):
+        hosts: list[str] = Field(default_factory=lambda: ["a", "b"])
+        db: Db = Db()
+
+    assert AppConfig.generate_env() == (
+        'HOSTS="[\\"a\\", \\"b\\"]"\nDB="{\\"host\\": \\"localhost\\"}"\n'
     )

@@ -26,7 +26,7 @@ from pydantic import AliasChoices
 from pydantic._internal._config import config_keys
 from pydantic.fields import FieldInfo
 from pydantic.main import _object_setattr
-from pydantic_core import PydanticUndefined
+from pydantic_core import PydanticUndefined, to_jsonable_python
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -455,4 +455,7 @@ def format_env_value(value: t.Any) -> str:
         return "true" if value else "false"
     if isinstance(value, int | float):
         return str(value)
-    return f'"{value}"'
+    if not isinstance(value, str):
+        value = json.dumps(to_jsonable_python(value))
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+    return f'"{escaped}"'
