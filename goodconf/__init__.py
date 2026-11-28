@@ -22,7 +22,7 @@ if t.TYPE_CHECKING:
     from pydantic.fields import _FromFieldInfoInputs
 
 import pydantic
-from pydantic import AliasChoices
+from pydantic import AliasChoices, AliasPath, BaseModel
 from pydantic._internal._config import config_keys
 from pydantic.fields import FieldInfo
 from pydantic.main import _object_setattr
@@ -405,16 +405,25 @@ class GoodConf(BaseSettings):
         null_keys = []
         for name, value in cls.get_initial(**override).items():
             field_info = cls.model_fields[name]
-            key = get_env_key(cls, name, field_info)
-            description = field_info.description
-            if value is None:
-                null_keys.append(f"{key}: {description}" if description else key)
+            alias = get_env_alias(field_info)
+            env_value = value
+            if isinstance(alias, AliasPath):
+                head, *tail = alias.path
+                env_value = nest_env_value(value, tail)
+                alias = t.cast("str", head)
+            key = get_env_key(cls, alias or name, is_alias=alias is not None)
+            description_lines = (field_info.description or "").splitlines()
+            if env_value is None:
+                first, *rest = description_lines or [""]
+                null_keys.append(f"# - {key}: {first}" if first else f"# - {key}")
+                null_keys += [f"#   {line}" for line in rest]
                 continue
-            lines += [f"# {line}" for line in (description or "").splitlines()]
-            lines.append(f"{key}={format_env_value(value)}")
+            lines += [f"# {line}" for line in description_lines]
+            lines.append(f"{key}={format_env_value(env_value)}")
         if null_keys:
-            lines += ["", "# Not set, defaults to None:"]
-            lines += [f"# - {entry}" for entry in null_keys]
+            if lines:
+                lines.append("")
+            lines += ["# Not set, defaults to None:", *null_keys]
         return "\n".join(lines) + "\n"
 
     @classmethod
@@ -456,24 +465,34 @@ def format_env_value(value: t.Any) -> str:
         return "true" if value else "false"
     if isinstance(value, int | float):
         return str(value)
-    if not isinstance(value, str):
-        value = json.dumps(to_jsonable_python(value))
-    escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
-    return f'"{escaped}"'
+    if isinstance(value, dict | list | tuple | set | frozenset | BaseModel):
+        text = json.dumps(to_jsonable_python(value))
+    else:
+        text = str(to_jsonable_python(value))
+    for char, escaped in (("\\", "\\\\"), ('"', '\\"'), ("\n", "\\n"), ("\r", "\\r")):
+        text = text.replace(char, escaped)
+    return f'"{text}"'
 
 
-def get_env_key(
-    settings_cls: type[BaseSettings], name: str, field_info: FieldInfo
-) -> str:
+def get_env_alias(field_info: FieldInfo) -> str | AliasPath | None:
     validation_alias = field_info.validation_alias
     if isinstance(validation_alias, AliasChoices):
-        validation_alias = next(
-            (choice for choice in validation_alias.choices if isinstance(choice, str)),
-            None,
+        choices = validation_alias.choices
+        return next(
+            (choice for choice in choices if isinstance(choice, str)), choices[0]
         )
-    if not isinstance(validation_alias, str):
-        validation_alias = name
-    key = settings_cls.model_config.get("env_prefix", "") + validation_alias
-    if settings_cls.model_config.get("case_sensitive"):
-        return key
-    return key.upper()
+    return validation_alias
+
+
+def nest_env_value(value: t.Any, path: list[str | int]) -> t.Any:
+    for part in reversed(path):
+        value = {part: value} if isinstance(part, str) else [None] * part + [value]
+    return value
+
+
+def get_env_key(settings_cls: type[BaseSettings], name: str, *, is_alias: bool) -> str:
+    config = settings_cls.model_config
+    prefix_target = config.get("env_prefix_target", "variable")
+    prefixed = prefix_target in {"all", "alias" if is_alias else "variable"}
+    key = (config.get("env_prefix", "") if prefixed else "") + name
+    return key if config.get("case_sensitive") else key.upper()

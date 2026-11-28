@@ -1,4 +1,7 @@
+import datetime as dt
+import enum
 import typing as t
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -346,8 +349,32 @@ def test_generate_env_complex_values() -> None:
         pytest.param(
             {},
             Field(default="x", validation_alias=AliasPath("nested", 0)),
-            'A="x"\n',
+            'NESTED="[\\"x\\"]"\n',
             id="alias-path",
+        ),
+        pytest.param(
+            {"env_prefix": "app_"},
+            Field(default="x", alias="other"),
+            'OTHER="x"\n',
+            id="prefix-skips-alias",
+        ),
+        pytest.param(
+            {"env_prefix": "app_", "env_prefix_target": "alias"},
+            Field(default="x"),
+            'A="x"\n',
+            id="prefix-target-alias-skips-name",
+        ),
+        pytest.param(
+            {"env_prefix": "app_", "env_prefix_target": "alias"},
+            Field(default="x", alias="other"),
+            'APP_OTHER="x"\n',
+            id="prefix-target-alias",
+        ),
+        pytest.param(
+            {"env_prefix": "app_", "env_prefix_target": "all"},
+            Field(default="x", alias="other"),
+            'APP_OTHER="x"\n',
+            id="prefix-target-all",
         ),
         pytest.param(
             {"case_sensitive": True, "env_prefix": "App_"},
@@ -394,4 +421,65 @@ def test_generated_env_file_loads(tmp_path: Path) -> None:
         "quote": 'say "hi"',
         "database_url": "postgres://",
         "sentry_dsn": None,
+    }
+
+
+class Color(enum.Enum):
+    RED = "red"
+
+
+def test_generate_env_scalar_values() -> None:
+    class AppConfig(GoodConf):
+        path: Path = Path("/srv/app")
+        when: dt.datetime = dt.datetime(2020, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
+        amount: Decimal = Decimal("1.50")
+        color: Color = Color.RED
+
+    assert AppConfig.generate_env() == (
+        'PATH="/srv/app"\nWHEN="2020-01-02T03:04:05Z"\nAMOUNT="1.50"\nCOLOR="red"\n'
+    )
+
+
+def test_generate_env_none_multiline_description() -> None:
+    class AppConfig(GoodConf):
+        a: str | None = Field(default=None, description="First line\nsecond=line")
+
+    assert AppConfig.generate_env() == (
+        "# Not set, defaults to None:\n# - A: First line\n#   second=line\n"
+    )
+
+
+def test_generate_env_escapes_carriage_return() -> None:
+    class AppConfig(GoodConf):
+        a: str = "one\rtwo"
+
+    assert AppConfig.generate_env() == 'A="one\\rtwo"\n'
+
+
+def test_generated_env_file_loads_values(tmp_path: Path) -> None:
+    class AppConfig(GoodConf):
+        model_config = GoodConfConfigDict(env_prefix="app_")
+
+        aliased: str = Field(default="gen", alias="other")
+        amount: Decimal = Decimal("1.50")
+        color: Color = Color.RED
+        nested: str = Field(
+            default="deep", validation_alias=AliasPath("outer", "inner")
+        )
+        path: Path = Path("/srv/app")
+        returns: str = "one\rtwo"
+        when: dt.datetime = dt.datetime(2020, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
+
+    path = tmp_path / ".env"
+    path.write_text(AppConfig.generate_env())
+    config = AppConfig(_env_file=str(path))
+
+    assert config.model_dump() == {
+        "aliased": "gen",
+        "amount": Decimal("1.50"),
+        "color": Color.RED,
+        "nested": "deep",
+        "path": Path("/srv/app"),
+        "returns": "one\rtwo",
+        "when": dt.datetime(2020, 1, 2, 3, 4, 5, tzinfo=dt.UTC),
     }
