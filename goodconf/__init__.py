@@ -395,6 +395,28 @@ class GoodConf(BaseSettings):
         return tomlkit.dumps(document)
 
     @classmethod
+    def generate_env(cls, **override: t.Any) -> str:
+        """
+        Dumps initial config as a .env file
+        """
+        lines = [f"# {line}" for line in (cls.__doc__ or "").splitlines()]
+        if lines:
+            lines.append("")
+        null_keys = []
+        for name, value in cls.get_initial(**override).items():
+            key = name.upper()
+            description = cls.model_fields[name].description
+            if value is None:
+                null_keys.append(f"{key}: {description}" if description else key)
+                continue
+            lines += [f"# {line}" for line in (description or "").splitlines()]
+            lines.append(f"{key}={format_env_value(value)}")
+        if null_keys:
+            lines += ["", "# Not set, defaults to None:"]
+            lines += [f"# - {entry}" for entry in null_keys]
+        return "\n".join(lines) + "\n"
+
+    @classmethod
     def generate_markdown(cls) -> str:
         """
         Documents values in markdown
@@ -426,3 +448,11 @@ class GoodConf(BaseSettings):
         )
 
         execute_from_command_line_with_config(self, args)
+
+
+def format_env_value(value: t.Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return str(value)
+    return f'"{value}"'

@@ -257,3 +257,53 @@ def test_generate_markdown_without_docstring() -> None:
     assert AppConfig.generate_markdown() == (
         "* **port**\n  * type: `int`\n  * default: `8000`"
     )
+
+
+def test_generate_env() -> None:
+    class AppConfig(GoodConf):
+        """Configuration for My App"""
+
+        debug: bool = Field(default=False, description="Enable debug mode")
+        secret_key: str = Field(initial=lambda: "generated", description="Signing key")
+        port: int = 8000
+        database_url: str
+
+    assert AppConfig.generate_env(database_url="postgres://") == (
+        "# Configuration for My App\n"
+        "\n"
+        "# Enable debug mode\n"
+        "DEBUG=false\n"
+        "# Signing key\n"
+        'SECRET_KEY="generated"\n'
+        "PORT=8000\n"
+        'DATABASE_URL="postgres://"\n'
+    )
+
+
+def test_generate_env_without_docstring() -> None:
+    class AppConfig(GoodConf):
+        a: str = "x"
+
+    assert AppConfig.generate_env() == 'A="x"\n'
+
+
+def test_generate_env_multiline_description() -> None:
+    class AppConfig(GoodConf):
+        a: str = Field(default="x", description="First line\nSecond line")
+
+    assert AppConfig.generate_env() == '# First line\n# Second line\nA="x"\n'
+
+
+def test_generate_env_none() -> None:
+    class AppConfig(GoodConf):
+        debug: bool = False
+        sentry_dsn: str | None = Field(default=None, description="Error reporting DSN")
+        timeout: int | None = None
+
+    assert AppConfig.generate_env() == (
+        "DEBUG=false\n"
+        "\n"
+        "# Not set, defaults to None:\n"
+        "# - SENTRY_DSN: Error reporting DSN\n"
+        "# - TIMEOUT\n"
+    )
