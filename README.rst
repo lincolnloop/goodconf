@@ -81,6 +81,12 @@ In your initial developer installation instructions, give some advice such as:
 
     python -c "import myproject; print(myproject.conf.config.generate_yaml(DEBUG=True))" > myproject.yaml
 
+Or, for a ``.env`` file that pydantic-settings loads through ``env_file``:
+
+.. code:: shell
+
+    python -c "import myproject; print(myproject.conf.config.generate_env(DEBUG=True))" > .env
+
 Better yet, make it a function and `entry point <https://setuptools.readthedocs.io/en/latest/setuptools.html#automatic-script-creation>`__ so you can install
 your project and run something like ``generate-config > myproject.yaml``.
 

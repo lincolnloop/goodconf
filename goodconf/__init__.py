@@ -404,8 +404,9 @@ class GoodConf(BaseSettings):
             lines.append("")
         null_keys = []
         for name, value in cls.get_initial(**override).items():
-            key = name.upper()
-            description = cls.model_fields[name].description
+            field_info = cls.model_fields[name]
+            key = get_env_key(cls, name, field_info)
+            description = field_info.description
             if value is None:
                 null_keys.append(f"{key}: {description}" if description else key)
                 continue
@@ -459,3 +460,20 @@ def format_env_value(value: t.Any) -> str:
         value = json.dumps(to_jsonable_python(value))
     escaped = value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
     return f'"{escaped}"'
+
+
+def get_env_key(
+    settings_cls: type[BaseSettings], name: str, field_info: FieldInfo
+) -> str:
+    validation_alias = field_info.validation_alias
+    if isinstance(validation_alias, AliasChoices):
+        validation_alias = next(
+            (choice for choice in validation_alias.choices if isinstance(choice, str)),
+            None,
+        )
+    if not isinstance(validation_alias, str):
+        validation_alias = name
+    key = settings_cls.model_config.get("env_prefix", "") + validation_alias
+    if settings_cls.model_config.get("case_sensitive"):
+        return key
+    return key.upper()

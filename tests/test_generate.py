@@ -2,9 +2,9 @@ import typing as t
 from pathlib import Path
 
 import pytest
-from pydantic import BaseModel
+from pydantic import AliasChoices, AliasPath, BaseModel
 
-from goodconf import Field, GoodConf
+from goodconf import Field, GoodConf, GoodConfConfigDict
 
 
 def test_generate_json() -> None:
@@ -328,3 +328,70 @@ def test_generate_env_complex_values() -> None:
     assert AppConfig.generate_env() == (
         'HOSTS="[\\"a\\", \\"b\\"]"\nDB="{\\"host\\": \\"localhost\\"}"\n'
     )
+
+
+@pytest.mark.parametrize(
+    ("config_dict", "field", "expected"),
+    [
+        pytest.param(
+            {"env_prefix": "app_"}, Field(default="x"), 'APP_A="x"\n', id="prefix"
+        ),
+        pytest.param({}, Field(default="x", alias="other"), 'OTHER="x"\n', id="alias"),
+        pytest.param(
+            {},
+            Field(default="x", validation_alias=AliasChoices("first", "second")),
+            'FIRST="x"\n',
+            id="alias-choices",
+        ),
+        pytest.param(
+            {},
+            Field(default="x", validation_alias=AliasPath("nested", 0)),
+            'A="x"\n',
+            id="alias-path",
+        ),
+        pytest.param(
+            {"case_sensitive": True, "env_prefix": "App_"},
+            Field(default="x"),
+            'App_a="x"\n',
+            id="case-sensitive",
+        ),
+    ],
+)
+def test_generate_env_keys(
+    config_dict: GoodConfConfigDict, expected: str, field: t.Any
+) -> None:
+    class AppConfig(GoodConf):
+        model_config = config_dict
+
+        a: str = field
+
+    assert AppConfig.generate_env() == expected
+
+
+def test_generated_env_file_loads(tmp_path: Path) -> None:
+    class AppConfig(GoodConf):
+        """Configuration for My App"""
+
+        model_config = GoodConfConfigDict(env_prefix="app_")
+
+        debug: bool = False
+        secret_key: str = Field(initial=lambda: "generated", description="Signing key")
+        port: int = 8000
+        hosts: list[str] = Field(default_factory=lambda: ["localhost"])
+        quote: str = 'say "hi"'
+        database_url: str
+        sentry_dsn: str | None = None
+
+    path = tmp_path / ".env"
+    path.write_text(AppConfig.generate_env(database_url="postgres://"))
+    config = AppConfig(_env_file=str(path))
+
+    assert config.model_dump() == {
+        "debug": False,
+        "secret_key": "generated",
+        "port": 8000,
+        "hosts": ["localhost"],
+        "quote": 'say "hi"',
+        "database_url": "postgres://",
+        "sentry_dsn": None,
+    }
