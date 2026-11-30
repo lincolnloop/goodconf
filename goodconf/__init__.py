@@ -22,11 +22,11 @@ if t.TYPE_CHECKING:
     from pydantic.fields import _FromFieldInfoInputs
 
 import pydantic
-from pydantic import AliasChoices
+from pydantic import AliasChoices, AliasPath, BaseModel
 from pydantic._internal._config import config_keys
 from pydantic.fields import FieldInfo
 from pydantic.main import _object_setattr
-from pydantic_core import PydanticUndefined
+from pydantic_core import PydanticUndefined, to_jsonable_python
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -240,6 +240,17 @@ def get_validation_keys(name: str, field_info: FieldInfo) -> list[str]:
     return []
 
 
+def get_alias_paths(field_info: FieldInfo) -> list[list[str | int]]:
+    validation_alias = field_info.validation_alias
+    if validation_alias is None:
+        return []
+    if isinstance(validation_alias, str):
+        return [[validation_alias]]
+    if isinstance(validation_alias, AliasPath):
+        return [validation_alias.convert_to_aliases()]
+    return validation_alias.convert_to_aliases()
+
+
 class GoodConf(BaseSettings):
     _is_loaded: bool = False
 
@@ -395,6 +406,45 @@ class GoodConf(BaseSettings):
         return tomlkit.dumps(document)
 
     @classmethod
+    def generate_env(cls, **override: t.Any) -> str:
+        """
+        Dumps initial config as a .env file
+        """
+        lines = [f"# {line}" for line in (cls.__doc__ or "").splitlines()]
+        if lines:
+            lines.append("")
+        entries: dict[str, tuple[list[str], t.Any]] = {}
+        for name, value in cls.get_initial(**override).items():
+            field_info = cls.model_fields[name]
+            alias_paths = get_alias_paths(field_info)
+            head, *tail = next(
+                (path for path in alias_paths if len(path) == 1),
+                alias_paths[0] if alias_paths else [name],
+            )
+            key = get_env_key(cls, t.cast("str", head), is_alias=bool(alias_paths))
+            description_lines = (field_info.description or "").splitlines()
+            env_value = nest_env_value(value, tail)
+            if key in entries:
+                previous_lines, previous_value = entries[key]
+                description_lines = previous_lines + description_lines
+                env_value = merge_env_values(previous_value, env_value)
+            entries[key] = (description_lines, env_value)
+        null_keys = []
+        for key, (description_lines, env_value) in entries.items():
+            if env_value is None:
+                first, *rest = description_lines or [""]
+                null_keys.append(f"# - {key}: {first}" if first else f"# - {key}")
+                null_keys += [f"#   {line}" for line in rest]
+                continue
+            lines += [f"# {line}" for line in description_lines]
+            lines.append(f"{key}={format_env_value(env_value)}")
+        if null_keys:
+            if lines and lines[-1]:
+                lines.append("")
+            lines += ["# Not set, defaults to None:", *null_keys]
+        return "\n".join(lines) + "\n"
+
+    @classmethod
     def generate_markdown(cls) -> str:
         """
         Documents values in markdown
@@ -426,3 +476,48 @@ class GoodConf(BaseSettings):
         )
 
         execute_from_command_line_with_config(self, args)
+
+
+def format_env_value(value: t.Any) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int | float):
+        return str(value)
+    if isinstance(value, dict | list | tuple | set | frozenset | BaseModel):
+        text = json.dumps(to_jsonable_python(value))
+    else:
+        text = str(to_jsonable_python(value))
+    for char, escaped in (("\\", "\\\\"), ('"', '\\"'), ("\n", "\\n"), ("\r", "\\r")):
+        text = text.replace(char, escaped)
+    return f'"{text}"'
+
+
+def nest_env_value(value: t.Any, path: t.Sequence[str | int]) -> t.Any:
+    for part in reversed(path):
+        value = {part: value} if isinstance(part, str) else [None] * part + [value]
+    return value
+
+
+def merge_env_values(first: t.Any, second: t.Any) -> t.Any:
+    if isinstance(first, dict) and isinstance(second, dict):
+        merged = dict(first)
+        for part, value in second.items():
+            merged[part] = merge_env_values(merged.get(part), value)
+        return merged
+    if isinstance(first, list) and isinstance(second, list):
+        length = max(len(first), len(second))
+        padded_first = first + [None] * (length - len(first))
+        padded_second = second + [None] * (length - len(second))
+        return [
+            merge_env_values(a, b) if b is not None else a
+            for a, b in zip(padded_first, padded_second, strict=True)
+        ]
+    return second
+
+
+def get_env_key(settings_cls: type[BaseSettings], name: str, *, is_alias: bool) -> str:
+    config = settings_cls.model_config
+    prefix_target = config.get("env_prefix_target", "variable")
+    prefixed = prefix_target in {"all", "alias" if is_alias else "variable"}
+    key = (config.get("env_prefix", "") if prefixed else "") + name
+    return key if config.get("case_sensitive") else key.upper()

@@ -1,9 +1,17 @@
+import datetime as dt
+import enum
 import typing as t
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from pydantic import AliasChoices, AliasPath, BaseModel
 
-from goodconf import Field, GoodConf
+from goodconf import Field, GoodConf, GoodConfConfigDict
+
+
+class Color(enum.Enum):
+    RED = "red"
 
 
 def test_generate_json() -> None:
@@ -257,3 +265,270 @@ def test_generate_markdown_without_docstring() -> None:
     assert AppConfig.generate_markdown() == (
         "* **port**\n  * type: `int`\n  * default: `8000`"
     )
+
+
+def test_generate_env() -> None:
+    class AppConfig(GoodConf):
+        """Configuration for My App"""
+
+        debug: bool = Field(default=False, description="Enable debug mode")
+        secret_key: str = Field(initial=lambda: "generated", description="Signing key")
+        port: int = 8000
+        database_url: str
+
+    assert AppConfig.generate_env(database_url="postgres://") == (
+        "# Configuration for My App\n"
+        "\n"
+        "# Enable debug mode\n"
+        "DEBUG=false\n"
+        "# Signing key\n"
+        'SECRET_KEY="generated"\n'
+        "PORT=8000\n"
+        'DATABASE_URL="postgres://"\n'
+    )
+
+
+def test_generate_env_without_docstring() -> None:
+    class AppConfig(GoodConf):
+        a: str = "x"
+
+    assert AppConfig.generate_env() == 'A="x"\n'
+
+
+def test_generate_env_multiline_description() -> None:
+    class AppConfig(GoodConf):
+        a: str = Field(default="x", description="First line\nSecond line")
+
+    assert AppConfig.generate_env() == '# First line\n# Second line\nA="x"\n'
+
+
+def test_generate_env_none() -> None:
+    class AppConfig(GoodConf):
+        debug: bool = False
+        sentry_dsn: str | None = Field(default=None, description="Error reporting DSN")
+        timeout: int | None = None
+
+    assert AppConfig.generate_env() == (
+        "DEBUG=false\n"
+        "\n"
+        "# Not set, defaults to None:\n"
+        "# - SENTRY_DSN: Error reporting DSN\n"
+        "# - TIMEOUT\n"
+    )
+
+
+def test_generate_env_escapes_strings() -> None:
+    class AppConfig(GoodConf):
+        a: str = 'say "hi"\\now\nnext'
+
+    assert AppConfig.generate_env() == 'A="say \\"hi\\"\\\\now\\nnext"\n'
+
+
+def test_generate_env_complex_values() -> None:
+    class Db(BaseModel):
+        host: str = "localhost"
+
+    class AppConfig(GoodConf):
+        hosts: list[str] = Field(default_factory=lambda: ["a", "b"])
+        db: Db = Db()
+
+    assert AppConfig.generate_env() == (
+        'HOSTS="[\\"a\\", \\"b\\"]"\nDB="{\\"host\\": \\"localhost\\"}"\n'
+    )
+
+
+@pytest.mark.parametrize(
+    ("config_dict", "expected", "field"),
+    [
+        pytest.param(
+            {"env_prefix": "app_"}, 'APP_A="x"\n', Field(default="x"), id="prefix"
+        ),
+        pytest.param({}, 'OTHER="x"\n', Field(default="x", alias="other"), id="alias"),
+        pytest.param(
+            {},
+            'FIRST="x"\n',
+            Field(default="x", validation_alias=AliasChoices("first", "second")),
+            id="alias-choices",
+        ),
+        pytest.param(
+            {},
+            'NESTED="[\\"x\\"]"\n',
+            Field(default="x", validation_alias=AliasPath("nested", 0)),
+            id="alias-path",
+        ),
+        pytest.param(
+            {"env_prefix": "app_"},
+            'OTHER="x"\n',
+            Field(default="x", alias="other"),
+            id="prefix-skips-alias",
+        ),
+        pytest.param(
+            {"env_prefix": "app_", "env_prefix_target": "alias"},
+            'A="x"\n',
+            Field(default="x"),
+            id="prefix-target-alias-skips-name",
+        ),
+        pytest.param(
+            {"env_prefix": "app_", "env_prefix_target": "alias"},
+            'APP_OTHER="x"\n',
+            Field(default="x", alias="other"),
+            id="prefix-target-alias",
+        ),
+        pytest.param(
+            {"env_prefix": "app_", "env_prefix_target": "all"},
+            'APP_OTHER="x"\n',
+            Field(default="x", alias="other"),
+            id="prefix-target-all",
+        ),
+        pytest.param(
+            {"case_sensitive": True, "env_prefix": "App_"},
+            'App_a="x"\n',
+            Field(default="x"),
+            id="case-sensitive",
+        ),
+    ],
+)
+def test_generate_env_keys(
+    config_dict: GoodConfConfigDict, expected: str, field: t.Any
+) -> None:
+    class AppConfig(GoodConf):
+        model_config = config_dict
+
+        a: str = field
+
+    assert AppConfig.generate_env() == expected
+
+
+def test_generated_env_file_loads(tmp_path: Path) -> None:
+    class AppConfig(GoodConf):
+        """Configuration for My App"""
+
+        model_config = GoodConfConfigDict(env_prefix="app_")
+
+        debug: bool = False
+        secret_key: str = Field(initial=lambda: "generated", description="Signing key")
+        port: int = 8000
+        hosts: list[str] = Field(default_factory=lambda: ["localhost"])
+        quote: str = 'say "hi"'
+        database_url: str
+        sentry_dsn: str | None = None
+
+    path = tmp_path / ".env"
+    path.write_text(AppConfig.generate_env(database_url="postgres://"))
+    config = AppConfig(_env_file=str(path))
+
+    assert config.model_dump() == {
+        "debug": False,
+        "secret_key": "generated",
+        "port": 8000,
+        "hosts": ["localhost"],
+        "quote": 'say "hi"',
+        "database_url": "postgres://",
+        "sentry_dsn": None,
+    }
+
+
+def test_generate_env_scalar_values() -> None:
+    class AppConfig(GoodConf):
+        path: Path = Path("/srv/app")
+        when: dt.datetime = dt.datetime(2020, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
+        amount: Decimal = Decimal("1.50")
+        color: Color = Color.RED
+
+    assert AppConfig.generate_env() == (
+        'PATH="/srv/app"\nWHEN="2020-01-02T03:04:05Z"\nAMOUNT="1.50"\nCOLOR="red"\n'
+    )
+
+
+def test_generate_env_none_multiline_description() -> None:
+    class AppConfig(GoodConf):
+        a: str | None = Field(default=None, description="First line\nsecond=line")
+
+    assert AppConfig.generate_env() == (
+        "# Not set, defaults to None:\n# - A: First line\n#   second=line\n"
+    )
+
+
+def test_generate_env_escapes_carriage_return() -> None:
+    class AppConfig(GoodConf):
+        a: str = "one\rtwo"
+
+    assert AppConfig.generate_env() == 'A="one\\rtwo"\n'
+
+
+def test_generated_env_file_loads_values(tmp_path: Path) -> None:
+    class AppConfig(GoodConf):
+        model_config = GoodConfConfigDict(env_prefix="app_")
+
+        aliased: str = Field(default="gen", alias="other")
+        amount: Decimal = Decimal("1.50")
+        color: Color = Color.RED
+        nested: str = Field(
+            default="deep", validation_alias=AliasPath("outer", "inner")
+        )
+        path: Path = Path("/srv/app")
+        returns: str = "one\rtwo"
+        when: dt.datetime = dt.datetime(2020, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
+
+    path = tmp_path / ".env"
+    path.write_text(AppConfig.generate_env())
+    config = AppConfig(_env_file=str(path))
+
+    assert config.model_dump() == {
+        "aliased": "gen",
+        "amount": Decimal("1.50"),
+        "color": Color.RED,
+        "nested": "deep",
+        "path": Path("/srv/app"),
+        "returns": "one\rtwo",
+        "when": dt.datetime(2020, 1, 2, 3, 4, 5, tzinfo=dt.UTC),
+    }
+
+
+def test_generate_env_shared_alias_path_head() -> None:
+    class AppConfig(GoodConf):
+        db_host: str = Field(
+            default="localhost", validation_alias=AliasPath("db", "host")
+        )
+        db_port: int = Field(default=5432, validation_alias=AliasPath("db", "port"))
+
+    assert AppConfig.generate_env() == (
+        'DB="{\\"host\\": \\"localhost\\", \\"port\\": 5432}"\n'
+    )
+
+
+def test_generated_env_shared_alias_path_head_loads(tmp_path: Path) -> None:
+    class AppConfig(GoodConf):
+        db_host: str = Field(
+            default="localhost", validation_alias=AliasPath("db", "host")
+        )
+        db_port: int = Field(default=5432, validation_alias=AliasPath("db", "port"))
+
+    path = tmp_path / ".env"
+    path.write_text(AppConfig.generate_env(db_host="example.com", db_port=6000))
+    config = AppConfig(_env_file=str(path))
+
+    assert config.model_dump() == {"db_host": "example.com", "db_port": 6000}
+
+
+def test_generate_env_docstring_all_none() -> None:
+    class AppConfig(GoodConf):
+        """Configuration for My App"""
+
+        a: str | None = None
+
+    assert AppConfig.generate_env() == (
+        "# Configuration for My App\n\n# Not set, defaults to None:\n# - A\n"
+    )
+
+
+def test_generated_env_shared_alias_path_index_loads(tmp_path: Path) -> None:
+    class AppConfig(GoodConf):
+        primary: str = Field(default="a", validation_alias=AliasPath("hosts", 0))
+        replica: str = Field(default="b", validation_alias=AliasPath("hosts", 1))
+
+    path = tmp_path / ".env"
+    path.write_text(AppConfig.generate_env(primary="one", replica="two"))
+    config = AppConfig(_env_file=str(path))
+
+    assert config.model_dump() == {"primary": "one", "replica": "two"}

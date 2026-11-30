@@ -19,6 +19,9 @@ Unreleased
   so a caller can skip a repeat ``load()``. Thanks to
   `Florian Apolloner <https://github.com/apollo13>`_.
   (`#106 <https://github.com/lincolnloop/goodconf/pull/106>`_)
+- Added ``GoodConf.generate_env()`` to write a ``.env`` file, with field
+  descriptions as comments.
+  (`#27 <https://github.com/lincolnloop/goodconf/issues/27>`_)
 
 8.0.0 (26 November 2026)
 ========================

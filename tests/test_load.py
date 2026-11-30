@@ -600,7 +600,16 @@ def test_load_toml_aliased_nullable_field(
     assert present_config.model_dump() == {"app_name": "file", "statsd_host": "toml"}
 
 
-def test_load_toml_alias_path_nullable_field_required(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("alias_path", "loc"),
+    [
+        pytest.param(AliasPath("solo"), ("solo",), id="single"),
+        pytest.param(AliasPath("statsd", "host"), ("statsd", "host"), id="nested"),
+    ],
+)
+def test_load_toml_alias_path_nullable_field_required(
+    alias_path: AliasPath, loc: tuple[str, ...], tmp_path: Path
+) -> None:
     """An AliasPath points into nested data, so a missing key isn't read as None.
 
     https://github.com/lincolnloop/goodconf/issues/148
@@ -610,9 +619,7 @@ def test_load_toml_alias_path_nullable_field_required(tmp_path: Path) -> None:
 
     class AppConfig(GoodConf):
         app_name: str
-        statsd_host: str | None = pydantic.Field(
-            validation_alias=AliasPath("statsd", "host")
-        )
+        statsd_host: str | None = pydantic.Field(validation_alias=alias_path)
 
     config = AppConfig()
     with pytest.raises(ValidationError) as exc_info:
@@ -621,7 +628,7 @@ def test_load_toml_alias_path_nullable_field_required(tmp_path: Path) -> None:
     assert exc_info.value.errors(include_url=False) == [
         {
             "type": "missing",
-            "loc": ("statsd", "host"),
+            "loc": loc,
             "msg": "Field required",
             "input": {"app_name": "file"},
         }
