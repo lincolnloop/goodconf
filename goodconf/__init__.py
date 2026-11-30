@@ -22,7 +22,7 @@ if t.TYPE_CHECKING:
     from pydantic.fields import _FromFieldInfoInputs
 
 import pydantic
-from pydantic import AliasChoices, AliasPath, BaseModel
+from pydantic import AliasPath, BaseModel
 from pydantic._internal._config import config_keys
 from pydantic.fields import FieldInfo
 from pydantic.main import _object_setattr
@@ -227,17 +227,22 @@ def add_toml_nulls(
 
 
 def get_validation_keys(name: str, field_info: FieldInfo) -> list[str]:
+    alias_paths = get_alias_paths(field_info)
+    if not alias_paths:
+        return [name]
+    # An AliasPath reaches into nested data, which a missing key can't express.
+    return [t.cast("str", path[0]) for path in alias_paths if len(path) == 1]
+
+
+def get_alias_paths(field_info: FieldInfo) -> list[list[str | int]]:
     validation_alias = field_info.validation_alias
     if validation_alias is None:
-        return [name]
+        return []
     if isinstance(validation_alias, str):
-        return [validation_alias]
-    if isinstance(validation_alias, AliasChoices):
-        return [
-            choice for choice in validation_alias.choices if isinstance(choice, str)
-        ]
-    # An AliasPath reaches into nested data, which a missing key can't express.
-    return []
+        return [[validation_alias]]
+    if isinstance(validation_alias, AliasPath):
+        return [validation_alias.convert_to_aliases()]
+    return validation_alias.convert_to_aliases()
 
 
 class GoodConf(BaseSettings):
@@ -405,13 +410,13 @@ class GoodConf(BaseSettings):
         null_keys = []
         for name, value in cls.get_initial(**override).items():
             field_info = cls.model_fields[name]
-            alias = get_env_alias(field_info)
-            env_value = value
-            if isinstance(alias, AliasPath):
-                head, *tail = alias.path
-                env_value = nest_env_value(value, tail)
-                alias = t.cast("str", head)
-            key = get_env_key(cls, alias or name, is_alias=alias is not None)
+            alias_paths = get_alias_paths(field_info)
+            head, *tail = next(
+                (path for path in alias_paths if len(path) == 1),
+                alias_paths[0] if alias_paths else [name],
+            )
+            env_value = nest_env_value(value, tail)
+            key = get_env_key(cls, t.cast("str", head), is_alias=bool(alias_paths))
             description_lines = (field_info.description or "").splitlines()
             if env_value is None:
                 first, *rest = description_lines or [""]
@@ -474,17 +479,7 @@ def format_env_value(value: t.Any) -> str:
     return f'"{text}"'
 
 
-def get_env_alias(field_info: FieldInfo) -> str | AliasPath | None:
-    validation_alias = field_info.validation_alias
-    if isinstance(validation_alias, AliasChoices):
-        choices = validation_alias.choices
-        return next(
-            (choice for choice in choices if isinstance(choice, str)), choices[0]
-        )
-    return validation_alias
-
-
-def nest_env_value(value: t.Any, path: list[str | int]) -> t.Any:
+def nest_env_value(value: t.Any, path: t.Sequence[str | int]) -> t.Any:
     for part in reversed(path):
         value = {part: value} if isinstance(part, str) else [None] * part + [value]
     return value
