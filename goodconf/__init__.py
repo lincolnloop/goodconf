@@ -387,12 +387,17 @@ class GoodConf(BaseSettings):
         dict_from_toml = tomlkit.loads(toml_str)
         document = tomlkit.document()
         if cls.__doc__:
-            document.add(tomlkit.comment(cls.__doc__))
+            for line in cls.__doc__.splitlines():
+                document.add(tomlkit.comment(line))
         for k, v in dict_from_toml.unwrap().items():
             item = tomlkit.item(v)
-            if cls.model_fields[k].description:
-                description = t.cast("str", cls.model_fields[k].description)
-                item.comment(description)
+            if description := cls.model_fields[k].description:
+                description_lines = description.splitlines()
+                if len(description_lines) == 1:
+                    item.comment(description_lines[0])
+                else:
+                    for line in description_lines:
+                        document.add(tomlkit.comment(line))
             document.add(k, item)
         # TOML has no null, so None fields are listed rather than written.
         # https://github.com/lincolnloop/goodconf/issues/148
@@ -400,9 +405,11 @@ class GoodConf(BaseSettings):
             document.add(tomlkit.nl())
             document.add(tomlkit.comment("Not set, defaults to None:"))
             for k in null_keys:
-                null_description = cls.model_fields[k].description
-                entry = f"- {k}: {null_description}" if null_description else f"- {k}"
-                document.add(tomlkit.comment(entry))
+                description_lines = (cls.model_fields[k].description or "").splitlines()
+                first, *rest = description_lines or [""]
+                document.add(tomlkit.comment(f"- {k}: {first}" if first else f"- {k}"))
+                for line in rest:
+                    document.add(tomlkit.comment(f"  {line}"))
         return tomlkit.dumps(document)
 
     @classmethod

@@ -189,6 +189,35 @@ def test_generate_toml_none() -> None:
     )
 
 
+def test_generate_toml_multiline_comments(tmp_path: Path) -> None:
+    class AppConfig(GoodConf):
+        """Configuration for My App\nSecond line"""
+
+        a: str = Field(default="x", description="First line\nSecond line")
+        b: str = Field(default="y", description="Single line\n")
+        c: str | None = Field(default=None, description="First line\nsecond = 'line'")
+
+    rendered = AppConfig.generate_toml()
+    assert rendered == (
+        "# Configuration for My App\n"
+        "# Second line\n"
+        "# First line\n"
+        "# Second line\n"
+        'a = "x"\n'
+        'b = "y" # Single line\n'
+        "\n"
+        "# Not set, defaults to None:\n"
+        "# - c: First line\n"
+        "#   second = 'line'\n"
+    )
+
+    path = tmp_path / "app.toml"
+    path.write_text(rendered)
+    config = AppConfig()
+    config.load(str(path))
+    assert config.model_dump() == {"a": "x", "b": "y", "c": None}
+
+
 @pytest.mark.parametrize(
     ("filename", "method_name"),
     [
