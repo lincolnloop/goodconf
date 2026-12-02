@@ -2,8 +2,8 @@
 Change Log
 ==========
 
-Unreleased
-==========
+8.1.0 (2 December 2026)
+=======================
 
 - Fix: ``generate_toml`` no longer crashes on ``None`` values; ``None``
   fields are listed in a comment block instead, and a required nullable field
