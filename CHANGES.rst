@@ -2,9 +2,17 @@
 Change Log
 ==========
 
-Unreleased
-==========
+8.1.0 (2 December 2026)
+=======================
 
+- Fix: ``generate_toml`` no longer crashes on ``None`` values; ``None``
+  fields are listed in a comment block instead, and a required nullable field
+  missing from a TOML file loads as ``None``.
+  (`#148 <https://github.com/lincolnloop/goodconf/issues/148>`_)
+- Fix: ``generate_toml`` no longer crashes on a ``bool`` field with a
+  description. (`#149 <https://github.com/lincolnloop/goodconf/issues/149>`_)
+- Fix: the ``--config`` help text separates its sentences.
+  (`#147 <https://github.com/lincolnloop/goodconf/issues/147>`_)
 - Deprecated: passing ``config_file`` to the constructor. It now warns and
   will be removed in a future release; list the file in ``default_files`` or
   pass it to ``load()`` instead.
@@ -14,7 +22,9 @@ Unreleased
   ``-C`` now sets an environment variable that the process and its children
   read. (`#150 <https://github.com/lincolnloop/goodconf/issues/150>`_)
 - Fix: ``goodconf.Field(alias=...)`` is now used when loading, as with
-  ``pydantic.Field``. (`#152 <https://github.com/lincolnloop/goodconf/issues/152>`_)
+  ``pydantic.Field``. A field with an alias now loads from the alias, not the
+  field name; update config files and environment variables that used the
+  field name. (`#152 <https://github.com/lincolnloop/goodconf/issues/152>`_)
 - Added ``GoodConf.is_loaded``, ``True`` once the configuration has been loaded,
   so a caller can skip a repeat ``load()``. Thanks to
   `Florian Apolloner <https://github.com/apollo13>`_.
