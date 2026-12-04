@@ -2,6 +2,16 @@
 Change Log
 ==========
 
+Unreleased
+==========
+
+- Fix: ``generate_toml`` supports multi-line field descriptions and
+  docstrings. Multi-line descriptions are written as comment lines above the
+  key (inside the table for table fields); single-line descriptions stay
+  inline. Thanks to `Chen-Yang Su <https://github.com/chenyangsu>`_.
+  (`#163 <https://github.com/lincolnloop/goodconf/pull/163>`_)
+- The ``toml`` extra now requires ``tomlkit>=0.15.1``.
+
 8.1.0 (2 December 2026)
 =======================
 

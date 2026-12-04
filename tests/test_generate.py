@@ -189,6 +189,98 @@ def test_generate_toml_none() -> None:
     )
 
 
+def test_generate_toml_multiline_docstring() -> None:
+    class AppConfig(GoodConf):
+        """Configuration for My App\nSecond line"""
+
+        a: str = "x"
+
+    assert AppConfig.generate_toml() == (
+        '# Configuration for My App\n# Second line\na = "x"\n'
+    )
+
+
+def test_generate_toml_multiline_description() -> None:
+    class AppConfig(GoodConf):
+        a: str = Field(default="x", description="First line\n\nThird line")
+        b: str = Field(default="y", description="Single line\n")
+
+    assert AppConfig.generate_toml() == (
+        '# First line\n#\n# Third line\na = "x"\nb = "y" # Single line\n'
+    )
+
+
+def test_generate_toml_multiline_description_tables() -> None:
+    class AppConfig(GoodConf):
+        DEBUG: bool = Field(default=False, description="Enable debug mode")
+        LOG_LEVELS: dict[str, str] = Field(
+            default={"django": "INFO", "myapp": "DEBUG"},
+            description="Log level per logger.\nKeys are logger names.",
+        )
+        SERVERS: list[dict[str, str]] = Field(
+            default=[{"host": "a.example.com"}, {"host": "b.example.com"}],
+            description="Upstream servers.\nTried in order.",
+        )
+
+    assert AppConfig.generate_toml() == (
+        "DEBUG = false # Enable debug mode\n"
+        "\n"
+        "[LOG_LEVELS]\n"
+        "# Log level per logger.\n"
+        "# Keys are logger names.\n"
+        'django = "INFO"\n'
+        'myapp = "DEBUG"\n'
+        "\n"
+        "[[SERVERS]]\n"
+        "# Upstream servers.\n"
+        "# Tried in order.\n"
+        'host = "a.example.com"\n'
+        "\n"
+        "[[SERVERS]]\n"
+        'host = "b.example.com"\n'
+    )
+
+
+def test_generate_toml_unicode_line_separator_stays_inline() -> None:
+    class AppConfig(GoodConf):
+        a: str = Field(default="x", description="First\u2028Second")
+
+    assert AppConfig.generate_toml() == 'a = "x" # First\u2028Second\n'
+
+
+def test_generate_toml_none_multiline_description() -> None:
+    class AppConfig(GoodConf):
+        c: str | None = Field(default=None, description="First line\nsecond = 'line'")
+
+    assert AppConfig.generate_toml() == (
+        "\n# Not set, defaults to None:\n# - c: First line\n#   second = 'line'\n"
+    )
+
+
+def test_generated_toml_multiline_comments_load(tmp_path: Path) -> None:
+    class AppConfig(GoodConf):
+        """Configuration for My App\nSecond line"""
+
+        a: str = Field(default="x", description="First line\nSecond line")
+        c: str | None = Field(default=None, description="First line\nsecond = 'line'")
+        e: dict[str, str] = Field(default={"k": "w"}, description="Table e\nSecond")
+        servers: list[dict[str, str]] = Field(
+            default=[{"host": "a"}, {"host": "b"}], description="Servers\nIn order"
+        )
+
+    path = tmp_path / "app.toml"
+    path.write_text(AppConfig.generate_toml())
+    config = AppConfig()
+    config.load(str(path))
+
+    assert config.model_dump() == {
+        "a": "x",
+        "c": None,
+        "e": {"k": "w"},
+        "servers": [{"host": "a"}, {"host": "b"}],
+    }
+
+
 @pytest.mark.parametrize(
     ("filename", "method_name"),
     [
