@@ -189,33 +189,67 @@ def test_generate_toml_none() -> None:
     )
 
 
-def test_generate_toml_multiline_comments(tmp_path: Path) -> None:
+def test_generate_toml_multiline_docstring() -> None:
+    class AppConfig(GoodConf):
+        """Configuration for My App\nSecond line"""
+
+        a: str = "x"
+
+    assert AppConfig.generate_toml() == (
+        '# Configuration for My App\n# Second line\na = "x"\n'
+    )
+
+
+def test_generate_toml_multiline_description() -> None:
+    class AppConfig(GoodConf):
+        a: str = Field(default="x", description="First line\n\nThird line")
+        b: str = Field(default="y", description="Single line\n")
+
+    assert AppConfig.generate_toml() == (
+        '# First line\n#\n# Third line\na = "x"\nb = "y" # Single line\n'
+    )
+
+
+def test_generate_toml_multiline_description_table() -> None:
+    class AppConfig(GoodConf):
+        d: dict[str, str] = Field(default={"k": "v"}, description="Table d")
+        e: dict[str, str] = Field(default={"k": "w"}, description="Table e\nSecond")
+
+    assert AppConfig.generate_toml() == (
+        '[d] # Table d\nk = "v"\n\n[e]\n# Table e\n# Second\nk = "w"\n'
+    )
+
+
+def test_generate_toml_unicode_line_separator_stays_inline() -> None:
+    class AppConfig(GoodConf):
+        a: str = Field(default="x", description="First\u2028Second")
+
+    assert AppConfig.generate_toml() == 'a = "x" # First\u2028Second\n'
+
+
+def test_generate_toml_none_multiline_description() -> None:
+    class AppConfig(GoodConf):
+        c: str | None = Field(default=None, description="First line\nsecond = 'line'")
+
+    assert AppConfig.generate_toml() == (
+        "\n# Not set, defaults to None:\n# - c: First line\n#   second = 'line'\n"
+    )
+
+
+def test_generated_toml_multiline_comments_load(tmp_path: Path) -> None:
     class AppConfig(GoodConf):
         """Configuration for My App\nSecond line"""
 
         a: str = Field(default="x", description="First line\nSecond line")
-        b: str = Field(default="y", description="Single line\n")
         c: str | None = Field(default=None, description="First line\nsecond = 'line'")
-
-    rendered = AppConfig.generate_toml()
-    assert rendered == (
-        "# Configuration for My App\n"
-        "# Second line\n"
-        "# First line\n"
-        "# Second line\n"
-        'a = "x"\n'
-        'b = "y" # Single line\n'
-        "\n"
-        "# Not set, defaults to None:\n"
-        "# - c: First line\n"
-        "#   second = 'line'\n"
-    )
+        e: dict[str, str] = Field(default={"k": "w"}, description="Table e\nSecond")
 
     path = tmp_path / "app.toml"
-    path.write_text(rendered)
+    path.write_text(AppConfig.generate_toml())
     config = AppConfig()
     config.load(str(path))
-    assert config.model_dump() == {"a": "x", "b": "y", "c": None}
+
+    assert config.model_dump() == {"a": "x", "c": None, "e": {"k": "w"}}
 
 
 @pytest.mark.parametrize(

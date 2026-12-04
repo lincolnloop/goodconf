@@ -387,17 +387,21 @@ class GoodConf(BaseSettings):
         dict_from_toml = tomlkit.loads(toml_str)
         document = tomlkit.document()
         if cls.__doc__:
-            for line in cls.__doc__.splitlines():
-                document.add(tomlkit.comment(line))
+            document.add(tomlkit.comment(cls.__doc__))
         for k, v in dict_from_toml.unwrap().items():
             item = tomlkit.item(v)
-            if description := cls.model_fields[k].description:
-                description_lines = description.splitlines()
-                if len(description_lines) == 1:
-                    item.comment(description_lines[0])
-                else:
-                    for line in description_lines:
-                        document.add(tomlkit.comment(line))
+            description_lines = split_comment_lines(cls.model_fields[k].description)
+            if len(description_lines) == 1:
+                item.comment(description_lines[0])
+            elif isinstance(item, tomlkit.items.Table):
+                commented = tomlkit.table()
+                for line in description_lines:
+                    commented.add(tomlkit.comment(line))
+                commented.update(item)
+                item = commented
+            else:
+                for line in description_lines:
+                    document.add(tomlkit.comment(line))
             document.add(k, item)
         # TOML has no null, so None fields are listed rather than written.
         # https://github.com/lincolnloop/goodconf/issues/148
@@ -405,11 +409,9 @@ class GoodConf(BaseSettings):
             document.add(tomlkit.nl())
             document.add(tomlkit.comment("Not set, defaults to None:"))
             for k in null_keys:
-                description_lines = (cls.model_fields[k].description or "").splitlines()
-                first, *rest = description_lines or [""]
-                document.add(tomlkit.comment(f"- {k}: {first}" if first else f"- {k}"))
-                for line in rest:
-                    document.add(tomlkit.comment(f"  {line}"))
+                description_lines = split_comment_lines(cls.model_fields[k].description)
+                for line in format_none_entry(k, description_lines):
+                    document.add(tomlkit.comment(line))
         return tomlkit.dumps(document)
 
     @classmethod
@@ -439,9 +441,9 @@ class GoodConf(BaseSettings):
         null_keys = []
         for key, (description_lines, env_value) in entries.items():
             if env_value is None:
-                first, *rest = description_lines or [""]
-                null_keys.append(f"# - {key}: {first}" if first else f"# - {key}")
-                null_keys += [f"#   {line}" for line in rest]
+                null_keys += [
+                    f"# {line}" for line in format_none_entry(key, description_lines)
+                ]
                 continue
             lines += [f"# {line}" for line in description_lines]
             lines.append(f"{key}={format_env_value(env_value)}")
@@ -528,3 +530,19 @@ def get_env_key(settings_cls: type[BaseSettings], name: str, *, is_alias: bool) 
     prefixed = prefix_target in {"all", "alias" if is_alias else "variable"}
     key = (config.get("env_prefix", "") if prefixed else "") + name
     return key if config.get("case_sensitive") else key.upper()
+
+
+def format_none_entry(key: str, description_lines: list[str]) -> list[str]:
+    first, *rest = description_lines or [""]
+    return [
+        f"- {key}: {first}" if first else f"- {key}",
+        *(f"  {line}" for line in rest),
+    ]
+
+
+def split_comment_lines(text: str | None) -> list[str]:
+    # TOML only breaks lines on LF and CRLF; str.splitlines() also splits on
+    # Unicode separators that are valid inside a comment.
+    if not text:
+        return []
+    return re.split(r"\r\n|\r|\n", text.rstrip("\r\n"))
