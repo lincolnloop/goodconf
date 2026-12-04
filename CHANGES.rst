@@ -2,8 +2,8 @@
 Change Log
 ==========
 
-Unreleased
-==========
+8.1.1 (4 December 2026)
+=======================
 
 - Fix: ``generate_toml`` supports multi-line field descriptions and
   docstrings. Multi-line descriptions are written as comment lines above the
