@@ -210,13 +210,34 @@ def test_generate_toml_multiline_description() -> None:
     )
 
 
-def test_generate_toml_multiline_description_table() -> None:
+def test_generate_toml_multiline_description_tables() -> None:
     class AppConfig(GoodConf):
-        d: dict[str, str] = Field(default={"k": "v"}, description="Table d")
-        e: dict[str, str] = Field(default={"k": "w"}, description="Table e\nSecond")
+        DEBUG: bool = Field(default=False, description="Enable debug mode")
+        LOG_LEVELS: dict[str, str] = Field(
+            default={"django": "INFO", "myapp": "DEBUG"},
+            description="Log level per logger.\nKeys are logger names.",
+        )
+        SERVERS: list[dict[str, str]] = Field(
+            default=[{"host": "a.example.com"}, {"host": "b.example.com"}],
+            description="Upstream servers.\nTried in order.",
+        )
 
     assert AppConfig.generate_toml() == (
-        '[d] # Table d\nk = "v"\n\n[e]\n# Table e\n# Second\nk = "w"\n'
+        "DEBUG = false # Enable debug mode\n"
+        "\n"
+        "[LOG_LEVELS]\n"
+        "# Log level per logger.\n"
+        "# Keys are logger names.\n"
+        'django = "INFO"\n'
+        'myapp = "DEBUG"\n'
+        "\n"
+        "[[SERVERS]]\n"
+        "# Upstream servers.\n"
+        "# Tried in order.\n"
+        'host = "a.example.com"\n'
+        "\n"
+        "[[SERVERS]]\n"
+        'host = "b.example.com"\n'
     )
 
 
@@ -243,13 +264,21 @@ def test_generated_toml_multiline_comments_load(tmp_path: Path) -> None:
         a: str = Field(default="x", description="First line\nSecond line")
         c: str | None = Field(default=None, description="First line\nsecond = 'line'")
         e: dict[str, str] = Field(default={"k": "w"}, description="Table e\nSecond")
+        servers: list[dict[str, str]] = Field(
+            default=[{"host": "a"}, {"host": "b"}], description="Servers\nIn order"
+        )
 
     path = tmp_path / "app.toml"
     path.write_text(AppConfig.generate_toml())
     config = AppConfig()
     config.load(str(path))
 
-    assert config.model_dump() == {"a": "x", "c": None, "e": {"k": "w"}}
+    assert config.model_dump() == {
+        "a": "x",
+        "c": None,
+        "e": {"k": "w"},
+        "servers": [{"host": "a"}, {"host": "b"}],
+    }
 
 
 @pytest.mark.parametrize(

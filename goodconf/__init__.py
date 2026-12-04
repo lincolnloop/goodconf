@@ -393,12 +393,18 @@ class GoodConf(BaseSettings):
             description_lines = split_comment_lines(cls.model_fields[k].description)
             if len(description_lines) == 1:
                 item.comment(description_lines[0])
-            elif isinstance(item, tomlkit.items.Table):
+            elif isinstance(item, tomlkit.items.Table | tomlkit.items.AoT):
+                # Comments added to the document before a table land at the end
+                # of the previous section, so they go inside the (first) table.
+                first_table = item if isinstance(item, tomlkit.items.Table) else item[0]
                 commented = tomlkit.table()
                 for line in description_lines:
                     commented.add(tomlkit.comment(line))
-                commented.update(item)
-                item = commented
+                commented.update(first_table)
+                if isinstance(item, tomlkit.items.Table):
+                    item = commented
+                else:
+                    item[0] = commented
             else:
                 for line in description_lines:
                     document.add(tomlkit.comment(line))
@@ -408,10 +414,15 @@ class GoodConf(BaseSettings):
         if null_keys := [k for k, v in initial.items() if v is None]:
             document.add(tomlkit.nl())
             document.add(tomlkit.comment("Not set, defaults to None:"))
-            for k in null_keys:
-                description_lines = split_comment_lines(cls.model_fields[k].description)
-                for line in format_none_entry(k, description_lines):
-                    document.add(tomlkit.comment(line))
+            none_lines = [
+                line
+                for k in null_keys
+                for line in format_none_entry(
+                    k, split_comment_lines(cls.model_fields[k].description)
+                )
+            ]
+            for line in none_lines:
+                document.add(tomlkit.comment(line))
         return tomlkit.dumps(document)
 
     @classmethod
