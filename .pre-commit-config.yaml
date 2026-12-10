@@ -17,7 +17,7 @@ repos:
         args: [--strict]
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 0.39.0
+    rev: 0.40.0
     hooks:
       - id: check-github-workflows
 
@@ -51,7 +51,7 @@ repos:
           - prettier@3.10.1
 
   - repo: https://github.com/renovatebot/pre-commit-hooks
-    rev: 45.3.2
+    rev: 45.12.1
     hooks:
       - id: renovate-config-validator
         args: [--strict]
