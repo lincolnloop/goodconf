@@ -1,5 +1,5 @@
 ---
-name: pre-commit
+name: prek
 
 env:
   GIT_REF: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -22,12 +22,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ env.GIT_REF }}
-      - uses: actions/cache@v6.1.0
-        with:
-          path: ~/.cache/pre-commit
-          key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
-      - uses: pre-commit/action@v3.0.1
+      - uses: j178/prek-action@v3.1.2
         env:
-          # mypy runs in tox (tox -e mypy); skip here to avoid a full uv sync
-          # that breaks pre-commit's hook caching.
+          # mypy runs in tox (tox -e mypy); skip here to avoid a full uv sync.
           SKIP: mypy
