@@ -13,6 +13,9 @@ permissions:
 jobs:
   tox:
     name: ${{ matrix.env }}
+    permissions:
+      contents: read # to fetch code (actions/checkout)
+      id-token: write # to authenticate the Codecov upload (OIDC)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -35,18 +38,9 @@ jobs:
         run: uvx --with tox-uv tox -e "${{ matrix.env }}"
 
       - name: Upload coverage to Codecov
-        if: ${{ (success() || failure()) && matrix.env != 'mypy' }}
+        if: ${{ !cancelled() && matrix.env != 'mypy' }}
         uses: codecov/codecov-action@v7.1.1
         with:
-          token: ${{ secrets.CODECOV_TOKEN }}
+          url: ${{ vars.PRIVATE_CODECOV_URL }}
+          use_oidc: true
           flags: ${{ matrix.env }}
-          fail_ci_if_error: true
-
-      - name: Upload test results to Codecov
-        if: ${{ (success() || failure()) && matrix.env != 'mypy' }}
-        uses: codecov/codecov-action@v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          report_type: test_results
-          flags: ${{ matrix.env }}
-          fail_ci_if_error: true
