@@ -100,7 +100,6 @@ addopts = [
   "--cov",
   "--cov-report=term",
   "--cov-report=xml",
-  "--junitxml=junit.xml",
   "--strict-markers",
 ]
 markers = [

@@ -9,5 +9,4 @@ __pycache__
 coverage.xml
 env
 htmlcov
-junit.xml
 venv
